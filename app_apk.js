@@ -31,22 +31,17 @@ function persist() {
 }
 function applyTheme() { document.body.setAttribute('data-theme', Save.theme || 'teal'); }
 
-/* ---------- движок (адаптирован под Android WebView) ---------- */
+/* ---------- движок ---------- */
 var Eng = { worker: null, pending: {}, id: 0, broken: true };
 function runSync(task) {
   return new Promise(function (res, rej) {
     setTimeout(function () { try { res(E.handle(task)); } catch (x) { rej(x); } }, 30);
   });
 }
-function initWorker() {
-  /* В Android WebView (APK) Blob-воркеры часто блокируются CSP, поэтому используем безопасный асинхронный режим */
-  Eng.broken = true;
-}
-function engineCall(task) {
-  return runSync(task);
-}
+function initWorker() { Eng.broken = true; }
+function engineCall(task) { return runSync(task); }
 
-/* ---------- офлайн-тренер вместо облачного API ---------- */
+/* ---------- офлайн-тренер ---------- */
 function askClaude(prompt, contextData) {
   return new Promise(function (resolve) {
     setTimeout(function () {
@@ -70,7 +65,7 @@ function fmt(t) {
   return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n+/g, '<br>');
 }
 
-/* ---------- доска с перетаскиванием ---------- */
+/* ---------- доска с перетаскиванием (исправлено для Android WebView) ---------- */
 function findKing(g, color) {
   var b = g.board();
   for (var r = 0; r < 8; r++) for (var c = 0; c < 8; c++) {
@@ -82,11 +77,14 @@ function findKing(g, color) {
 
 function BoardView(el, S) {
   this.el = el; this.S = S; this.sqs = {}; this.press = null; this.drag = null;
+  this.el.style.touchAction = 'none';
+  this.el.style.userSelect = 'none';
+  this.el.style.webkitUserSelect = 'none';
   var self = this;
-  el.addEventListener('pointerdown', function (e) { self.down(e); });
-  el.addEventListener('pointermove', function (e) { self.move(e); });
-  el.addEventListener('pointerup', function (e) { self.up(e); });
-  el.addEventListener('pointercancel', function () { self.cancel(); });
+  el.addEventListener('pointerdown', function (e) { self.down(e); }, { passive: false });
+  window.addEventListener('pointermove', function (e) { self.move(e); }, { passive: false });
+  window.addEventListener('pointerup', function (e) { self.up(e); }, { passive: false });
+  window.addEventListener('pointercancel', function (e) { self.cancel(e); });
   el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 }
 BoardView.prototype.squareAt = function (x, y) {
@@ -143,43 +141,48 @@ BoardView.prototype.slide = function (from, to) {
 BoardView.prototype.down = function (e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   var S = this.S;
-  if (this.drag) this.cancel();
+  if (this.drag) this.endDrag();
   if (!S.active()) return;
   var sq = this.squareAt(e.clientX, e.clientY);
   if (!sq) return;
+  if (e.cancelable) e.preventDefault();
   var p = S.game.get(sq);
   var pr = { sq: sq, x: e.clientX, y: e.clientY, id: e.pointerId, wasSel: S.sel === sq, piece: null, tapTarget: false, type: e.pointerType };
   if (S.sel && S.targets.indexOf(sq) >= 0) pr.tapTarget = true;
   else if (p && S.canPick(sq, p)) { pr.piece = p; if (!pr.wasSel) S.pick(sq); }
   else if (S.sel) S.pick(null);
   this.press = pr;
-  try { this.el.setPointerCapture(e.pointerId); } catch (x) {}
 };
 BoardView.prototype.move = function (e) {
   var pr = this.press;
   if (!pr || e.pointerId !== pr.id || !pr.piece) return;
+  if (e.cancelable) e.preventDefault();
   if (!this.drag) {
-    if (Math.sqrt(Math.pow(e.clientX - pr.x, 2) + Math.pow(e.clientY - pr.y, 2)) < 7) return;
+    if (Math.hypot(e.clientX - pr.x, e.clientY - pr.y) < 6) return;
     this.startDrag();
   }
   this.updateDrag(e);
-  if (e.cancelable) e.preventDefault();
 };
 BoardView.prototype.startDrag = function () {
   var r = this.el.getBoundingClientRect(), w = r.width / 8, pr = this.press;
   var g = document.createElement('div');
   g.className = 'ghost';
+  g.style.position = 'fixed';
+  g.style.left = '0';
+  g.style.top = '0';
+  g.style.pointerEvents = 'none';
+  g.style.zIndex = '9999';
   g.style.width = g.style.height = (w * 1.15) + 'px';
   g.innerHTML = pieceHTML(pr.piece.type, pr.piece.color);
   document.body.appendChild(g);
   var src = this.sqs[pr.sq], pc = src && src.querySelector('.pc');
   if (pc) pc.classList.add('lifted');
-  this.drag = { ghost: g, w: w, over: null, lift: (pr.type === 'touch' || pr.type === 'pen') ? -w * 0.7 : 0 };
+  this.drag = { ghost: g, w: w, over: null, lift: (pr.type === 'touch' || pr.type === 'pen') ? -w * 0.45 : 0 };
 };
 BoardView.prototype.updateDrag = function (e) {
   var d = this.drag, gw = d.w * 1.15;
-  d.ghost.style.transform = 'translate(' + (e.clientX - gw / 2) + 'px,' + (e.clientY + d.lift - gw / 2) + 'px)';
-  var sq = this.squareAt(e.clientX, e.clientY + d.lift);
+  d.ghost.style.transform = 'translate3d(' + (e.clientX - gw / 2) + 'px,' + (e.clientY + d.lift - gw / 2) + 'px,0)';
+  var sq = this.squareAt(e.clientX, e.clientY + d.lift) || this.squareAt(e.clientX, e.clientY);
   var ok = sq && this.S.targets.indexOf(sq) >= 0 ? sq : null;
   if (ok !== d.over) {
     if (d.over && this.sqs[d.over]) this.sqs[d.over].classList.remove('over');
@@ -200,20 +203,23 @@ BoardView.prototype.up = function (e) {
   var pr = this.press;
   if (!pr || e.pointerId !== pr.id) return;
   var S = this.S, d = this.drag;
-  try { this.el.releasePointerCapture(e.pointerId); } catch (x) {}
   if (d) {
-    var sq = this.squareAt(e.clientX, e.clientY + d.lift);
+    var targetSq = d.over || this.squareAt(e.clientX, e.clientY + d.lift) || this.squareAt(e.clientX, e.clientY);
     this.endDrag();
     this.press = null;
-    if (sq && sq !== pr.sq && S.targets.indexOf(sq) >= 0) S.move(pr.sq, sq);
-    else if (sq !== pr.sq) S.pick(null);
+    if (targetSq && targetSq !== pr.sq && S.targets.indexOf(targetSq) >= 0) S.move(pr.sq, targetSq);
+    else if (targetSq && targetSq !== pr.sq) S.pick(null);
     return;
   }
   this.press = null;
   if (pr.tapTarget) { S.move(S.sel, pr.sq); return; }
   if (pr.wasSel && pr.piece) S.pick(null);
 };
-BoardView.prototype.cancel = function () { this.endDrag(); this.press = null; };
+BoardView.prototype.cancel = function (e) {
+  if (this.press && e && e.pointerId !== undefined && e.pointerId !== this.press.id) return;
+  this.endDrag();
+  this.press = null;
+};
 
 function commonPick(S) {
   return function (sq) {
