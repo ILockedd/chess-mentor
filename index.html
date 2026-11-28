@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-512.png" />
+  <title>Chess Mentor — Шахматный тренер</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #0f766e;
+      --accent-soft: #ccfbf1;
+      --sq-l: #e2e8f0;
+      --sq-d: #64748b;
+      --sq-sel: rgba(250, 204, 21, 0.55);
+      --sq-last: rgba(56, 189, 248, 0.38);
+      --sq-hint: rgba(16, 185, 129, 0.48);
+    }
+    body[data-theme="teal"] {
+      --accent: #0f766e;
+      --accent-soft: #ccfbf1;
+      --sq-l: #e6f4f1;
+      --sq-d: #4b8b82;
+    }
+    body[data-theme="wood"] {
+      --accent: #92400e;
+      --accent-soft: #fef3c7;
+      --sq-l: #f0d9b5;
+      --sq-d: #b58863;
+    }
+    body[data-theme="blue"] {
+      --accent: #1d4ed8;
+      --accent-soft: #dbeafe;
+      --sq-l: #dee3e6;
+      --sq-d: #6c8eb4;
+    }
+    body[data-theme="dark"] {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #14b8a6;
+      --accent-soft: #134e4a;
+      --sq-l: #94a3b8;
+      --sq-d: #475569;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 68px;
+      user-select: none;
+    }
+    .wrap { max-width: 520px; margin: 0 auto; padding: 10px 12px; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px; font-size: 14px; font-weight: 600;
+    }
+    .status {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; font-size: 14px;
+      margin-bottom: 8px; min-height: 38px; display: flex; align-items: center;
+    }
+    .board {
+      width: 100%; aspect-ratio: 1 / 1;
+      display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+      border-radius: 10px; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+      touch-action: none; position: relative;
+    }
+    .sq {
+      position: relative; display: flex; align-items: center; justify-content: center;
+    }
+    .sq.l { background: var(--sq-l); }
+    .sq.d { background: var(--sq-d); }
+    .sq.last::before, .sq.sel::before, .sq.hint::before, .sq.check::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+    }
+    .sq.last::before { background: var(--sq-last); }
+    .sq.sel::before { background: var(--sq-sel); }
+    .sq.hint::before { background: var(--sq-hint); }
+    .sq.check::before { background: radial-gradient(circle, rgba(239,68,68,0.85) 15%, rgba(239,68,68,0.2) 75%); }
+    .sq.tgt::after {
+      content: ""; width: 28%; height: 28%; border-radius: 50%;
+      background: rgba(15, 23, 42, 0.28); pointer-events: none; z-index: 2;
+    }
+    .sq.tgt.cap::after {
+      width: 84%; height: 84%; background: transparent;
+      border: 4px solid rgba(239, 68, 68, 0.65);
+    }
+    .sq.over { outline: 3px solid #facc15; outline-offset: -3px; }
+    .co {
+      position: absolute; font-size: 10px; font-weight: 700; opacity: 0.72; pointer-events: none;
+    }
+    .co.r { top: 2px; left: 3px; }
+    .co.f { bottom: 1px; right: 3px; }
+    .pc { width: 84%; height: 84%; z-index: 3; pointer-events: none; }
+    .pc.lifted { opacity: 0.25; }
+    .ghost {
+      position: fixed; top: 0; left: 0; pointer-events: none; z-index: 9999;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .ghost .pc { width: 100%; height: 100%; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.35)); }
+    .controls {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;
+    }
+    .btn {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 9px 10px; font-size: 13px; font-weight: 600;
+      cursor: pointer; text-align: center;
+    }
+    .btn:disabled { opacity: 0.45; cursor: default; }
+    .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .moves {
+      margin-top: 8px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--muted);
+      max-height: 54px; overflow-y: auto; line-height: 1.45;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; margin-top: 10px; font-size: 14px; line-height: 1.45;
+    }
+    .card p { margin: 6px 0; }
+    .card ul { margin: 6px 0; padding-left: 18px; }
+    .card .btn { margin-top: 6px; margin-right: 6px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .tag {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px;
+      border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+    }
+    .tag.good { background: #dcfce7; color: #166534; }
+    .tag.warn { background: #fef3c7; color: #92400e; }
+    .tag.bad { background: #fee2e2; color: #991b1b; }
+    .ai {
+      margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 13.5px;
+    }
+    details.settings {
+      margin-top: 10px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px 12px;
+    }
+    details.settings summary { font-weight: 600; font-size: 14px; cursor: pointer; }
+    .row {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 10px; font-size: 14px;
+    }
+    select {
+      padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 14px;
+    }
+    .sub { font-size: 13px; color: var(--muted); margin-bottom: 10px; line-height: 1.4; }
+    h3 {
+      display: flex; justify-content: space-between; font-size: 14px;
+      margin: 14px 0 6px; color: var(--muted);
+    }
+    .item {
+      width: 100%; display: flex; justify-content: space-between; align-items: center;
+      text-align: left; background: var(--card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      margin-bottom: 6px; cursor: pointer;
+    }
+    .item.done { border-left: 4px solid #16a34a; }
+    .item .t { font-weight: 600; font-size: 14px; }
+    .item .s { font-size: 12px; color: var(--muted); }
+    .item .r { font-size: 12px; font-weight: 600; color: var(--accent); }
+    .prog-wrap {
+      height: 6px; background: var(--border); border-radius: 999px; overflow: hidden; margin: 8px 0;
+    }
+    .prog-bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.25s ease; }
+    nav.bottom {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 58px;
+      background: var(--card); border-top: 1px solid var(--border);
+      display: grid; grid-template-columns: repeat(4, 1fr); z-index: 50;
+    }
+    nav.bottom button {
+      background: none; border: none; color: var(--muted); font-size: 12px;
+      font-weight: 600; cursor: pointer; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 2px;
+    }
+    nav.bottom button.on { color: var(--accent); }
+  </style>
+</head>
+<body data-theme="teal">
+  <div class="wrap">
+    <!-- ВКЛАДКА: ИГРА -->
+    <section id="tab-play">
+      <div class="topbar">
+        <span id="oppName">ИИ · Лёгкий</span>
+        <span id="moveCount">Ход 1</span>
+      </div>
+      <div id="status" class="status">Твой ход.</div>
+      <div id="boardPlay" class="board"></div>
+      <div class="controls">
+        <button id="btnHint" class="btn">Подсказка</button>
+        <button id="btnUndo" class="btn">Вернуть ход</button>
+        <button id="btnAsk" class="btn">План игры</button>
+      </div>
+      <div id="moves" class="moves">Ходов пока нет</div>
+      <div id="coach"></div>
+
+      <details id="settings" class="settings">
+        <summary>Настройки партии</summary>
+        <div class="row">
+          <span>Играть за</span>
+          <select id="setColor">
+            <option value="w">Белых</option>
+            <option value="b">Чёрных</option>
+          </select>
+        </div>
+        <div class="row">
+          <span>Уровень ИИ</span>
+          <select id="setLevel">
+            <option value="1">1 · Новичок</option>
+            <option value="2" selected>2 · Лёгкий</option>
+            <option value="3">3 · Средний</option>
+            <option value="4">4 · Сильный</option>
+          </select>
+        </div>
+        <div class="row">
+          <span>Оформление доски</span>
+          <select id="setTheme">
+            <option value="teal">Изумруд</option>
+            <option value="wood">Классика</option>
+            <option value="blue">Синяя</option>
+            <option value="dark">Тёмная</option>
+          </select>
+        </div>
+        <div class="row">
+          <span>Подсказки тренера</span>
+          <input id="setCoach" type="checkbox" checked />
+        </div>
+        <button id="btnNew" class="btn primary" style="width:100%;margin-top:12px;">Начать новую партию</button>
+      </details>
+    </section>
+
+    <!-- ВКЛАДКА: ЗАДАЧИ -->
+    <section id="tab-puzzles" hidden>
+      <div id="puzList"></div>
+      <div id="puzView" hidden>
+        <div class="topbar">
+          <button id="puzBack" class="btn" style="padding:5px 10px;">← Назад</button>
+          <span id="puzTitle">Задача</span>
+        </div>
+        <div id="puzTask" class="status"></div>
+        <div id="boardPuz" class="board"></div>
+        <div class="controls">
+          <button id="puzHint" class="btn">Подсказка</button>
+          <button id="puzShow" class="btn">Ответ</button>
+          <button id="puzNext" class="btn primary">Дальше</button>
+        </div>
+        <div id="puzMsg" class="card"></div>
+      </div>
+    </section>
+
+    <!-- ВКЛАДКА: УРОКИ -->
+    <section id="tab-lessons" hidden>
+      <div id="lesList"></div>
+      <div id="lesView" hidden>
+        <div class="topbar">
+          <button id="lesBack" class="btn" style="padding:5px 10px;">← Уроки</button>
+          <span id="lesTitle">Дебют</span>
+        </div>
+        <div class="topbar" style="font-weight:400;font-size:12px;color:var(--muted);">
+          <span id="lesSub"></span>
+          <label><input id="lesTest" type="checkbox" /> По памяти</label>
+        </div>
+        <div class="prog-wrap"><div id="lesProg" class="prog-bar"></div></div>
+        <div id="boardLes" class="board"></div>
+        <div class="controls">
+          <button id="lesHint" class="btn">Подсказка</button>
+          <button id="lesShow" class="btn">Показать ход</button>
+          <button id="lesRestart" class="btn">Сначала</button>
+        </div>
+        <div id="lesCard"></div>
+      </div>
+    </section>
+
+    <!-- ВКЛАДКА: ПАМЯТКА -->
+    <section id="tab-ideas" hidden>
+      <div class="card">
+        <span class="tag">База новичка</span>
+        <p><b>3 золотых правила дебюта</b></p>
+        <ul>
+          <li><b>Борись за центр:</b> ставь пешки на e4/d4 и выводи фигуры к центру доски.</li>
+          <li><b>Развивай лёгкие фигуры:</b> сначала кони и слоны, ферзя не выводи слишком рано.</li>
+          <li><b>Спрячь короля:</b> сделай рокировку в первые 7–10 ходов.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag good">Тактика</span>
+        <p><b>Что проверять перед каждым ходом (алгоритм ШВН)</b></p>
+        <ul>
+          <li><b>Ш — Шахи:</b> могу ли я объявить шах или не грозит ли шах мне?</li>
+          <li><b>В — Взятия:</b> какую фигуру можно побить или защитить?</li>
+          <li><b>Н — Нападения:</b> какие угрозы создаёт мой ход и ход соперника?</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag warn">Ценность фигур</span>
+        <p>Пешка — 1 · Конь — 3 · Слон — 3 · Ладья — 5 · Ферзь — 9.</p>
+      </div>
+    </section>
+  </div>
+
+  <nav class="bottom">
+    <button id="nav-play" class="on">♟️<span>Игра</span></button>
+    <button id="nav-puzzles">🧩<span>Задачи</span></button>
+    <button id="nav-lessons">📖<span>Дебюты</span></button>
+    <button id="nav-ideas">💡<span>Памятка</span></button>
+  </nav>
+
+  <script>
+    function pieceInner(type) {
+      var w = 'fill="#fff" stroke="#1e293b" stroke-width="5" stroke-linejoin="round"';
+      var b = 'fill="#1e293b" stroke="#0f172a" stroke-width="4" stroke-linejoin="round"';
+      var map = {
+        p: '<path d="M50 22c-7 0-12 5-12 12 0 5 3 9 7 11-7 4-11 11-11 19h32c0-8-4-15-11-19 4-2 7-6 7-11 0-7-5-12-12-12zM28 74h44v8H28z"/>',
+        r: '<path d="M30 22h8v8h8v-8h8v8h8v-8h8v16l-6 6v24l6 6v8H30v-8l6-6V44l-6-6V22z"/>',
+        n: '<path d="M32 76h38v6H32zm6-8c0-14 6-22 14-27-3-3-8-2-12 1l-5-7c6-8 16-13 26-13 9 0 15 6 15 16 0 11-8 17-12 24h10v6H38z"/>',
+        b: '<path d="M50 18a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 12c-10 8-14 18-11 30h22c3-12-1-22-11-30zm-18 38h36v8H32z"/>',
+        q: '<path d="M24 32l10 30h32l10-30-14 14-12-20-12 20-14-14zm8 36h36v8H32z"/>',
+        k: '<path d="M47 14h6v8h8v6h-8v8h-6v-8h-8v-6h8v-8zm-15 24h36l-4 28H36l-4-28zm-2 32h40v8H30z"/>'
+      };
+      return '<g class="pw" ' + w + '>' + (map[type] || '') + '</g><g class="pb" ' + b + '>' + (map[type] || '') + '</g>';
+    }
+  </script>
+  <style>
+    .pc.w .pb { display: none; }
+    .pc.b .pw { display: none; }
+    .pc.b path { stroke: #f8fafc; stroke-width: 2.5; }
+  </style>
+  <script src="engine.js"></script>
+  <script src="app_apk.js"></script>
+</body>
+</html>
